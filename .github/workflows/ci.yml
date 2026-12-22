@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pipeline-and-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Generate deterministic raw dataset
+        run: python src/01_generate_data.py
+
+      - name: Run reconciliation, COA, and fraud pipeline
+        run: python src/02_run_pipeline.py
+
+      - name: Run automated pytest quality suite
+        run: python -m pytest -v
+
+      - name: Smoke-test Streamlit dashboard across all 4 tabs
+        run: |
+          python -c "
+          from streamlit.testing.v1 import AppTest
+          at = AppTest.from_file('app.py', default_timeout=30)
+          at.run()
+          assert not at.exception, f'Initial render exception: {at.exception}'
+          assert len(at.tabs) == 4, f'Expected 4 tabs, got {len(at.tabs)}'
+          opts = at.sidebar.radio[0].options
+          at.sidebar.radio[0].set_value(opts[1]).run()
+          assert not at.exception, f'Pre-Decision switch exception: {at.exception}'
+          at.sidebar.radio[0].set_value(opts[0]).run()
+          assert not at.exception, f'Ongoing switch exception: {at.exception}'
+          print('CI AppTest PASS: 4 tabs, 0 exceptions')
+          "

@@ -1,6 +1,6 @@
 # Lending Anti-Fraud & Financial Reconciliation System (v2.0)
 
-[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://lending-antifraud-recon.streamlit.app/)
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://lending-antifraud-recon.streamlit.app/) [![CI](https://github.com/gugunpossumah/lending-antifraud-recon/actions/workflows/ci.yml/badge.svg)](https://github.com/gugunpossumah/lending-antifraud-recon/actions/workflows/ci.yml)
 
 **Live Interactive Dashboard:** https://lending-antifraud-recon.streamlit.app/
 
@@ -20,7 +20,7 @@ End-to-end analytics engineering and risk control pipeline combining **SQLite SQ
 | **GL Exception Quarantine** | `Pending GL Mapping (Unmapped)` / `Excluded` | **148** `Fee Adjustment` (`$10,720.42`) / **2,731** `Failed` (`$6,620,117.52`) |
 | **Pre-Decision Fraud Model** | 5-Fold OOF (`10` pre-decision features) | ROC-AUC **0.6995** · PR-AUC **0.1026** · Recall@Top 5% **23.06%** · Lift **4.61x** |
 | **Ongoing Monitoring Model** | 5-Fold OOF (`17` total features) | ROC-AUC **0.9069** · PR-AUC **0.4992** · Recall@Top 5% **63.27%** · Lift **12.65x** |
-| **Automated QA Suite** | `pytest -v` (`tests/test_pipeline.py`) | **7 / 7 passed** (PK uniqueness, tie-outs, GL balance, anti-leakage bounds) |
+| **Automated QA Suite** | `python -m pytest -v` (`tests/test_pipeline.py`) | **7 / 7 passed** (PK uniqueness, tie-outs, GL balance, anti-leakage bounds) |
 
 ---
 
@@ -109,6 +109,19 @@ Both variants share an identical `Pipeline(SimpleImputer(strategy="median") + Ra
 - **Top Pre-Decision Drivers:** `f8_max_ip_shared_customers` (**14.51%**), `f6_loan_to_income_ratio` (**13.18%**), `f7_max_device_shared_customers` (**12.07%**), and `f4_min_credit_score` (**11.94%**).
 - **Top Ongoing Monitoring Drivers:** `f15_failed_trx_count` (**42.25%**), `f17_intl_trx_count` (**16.79%**), `f8_max_ip_shared_customers` (**5.18%**), and `f6_loan_to_income_ratio` (**4.54%**).
 
+#### Operational Threshold Trade-Off (`n=12,000`, `373` observed fraud customers)
+
+| Model Variant | Score Rule | Flagged | % of Portfolio | Captured Frauds (TP) | Recall % | Precision % | False Alarms (FP) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pre-Decision (10 feat) | `>= 50` | 1,412 | 11.77% | 134 | 35.92% | 9.49% | 1,278 |
+| Pre-Decision (10 feat) | `>= 60` | 626 | 5.22% | 89 | 23.86% | 14.22% | 537 |
+| Pre-Decision (10 feat) | `>= 70` | 245 | 2.04% | 53 | 14.21% | 21.63% | 192 |
+| Pre-Decision (10 feat) | `>= 80` | 76 | 0.63% | 19 | 5.09% | 25.00% | 57 |
+| Ongoing Monitoring (17 feat) | `>= 50` | 1,000 | 8.33% | 277 | 74.26% | 27.70% | 723 |
+| Ongoing Monitoring (17 feat) | `>= 60` | 695 | 5.79% | 246 | 65.95% | 35.40% | 449 |
+| Ongoing Monitoring (17 feat) | `>= 70` | 407 | 3.39% | 200 | 53.62% | 49.14% | 207 |
+| Ongoing Monitoring (17 feat) | `>= 80` | 228 | 1.90% | 142 | 38.07% | 62.28% | 86 |
+
 ### 2. Application-Level Two-Way Reconciliation (`14,141` rows)
 
 | Reconciliation Status | Count | Approved (USD) | Settled Disb (USD) | Variance (USD) |
@@ -138,7 +151,7 @@ Both variants share an identical `Pipeline(SimpleImputer(strategy="median") + Ra
 
 ## Actionable Business Recommendations
 
-1. **Enforce Mandatory Approval Foreign Keys on Payout Rails:** Immediately investigate the **50 `Unauthorized Disbursement` cases (`$360,746.76`)** and **15 orphan failed attempts (`$133,951.13`)**, then block any disbursement API call lacking a valid `Approved` `application_id` plus idempotency controls to prevent the **109 `Over-Disbursement` cases (`-$636,097.18` excess)**.
+1. **Enforce Mandatory Approval Foreign Keys on Payout Rails:** Immediately investigate the **50 `Unauthorized Disbursement` cases (`$360,746.76`)** and **15 orphan failed attempts (`$133,951.13`)**, then block any disbursement API call lacking a valid `Approved` `application_id` plus idempotency controls to prevent the **109 `Over-Disbursement` cases (`$636,097.18` overpaid; variance `-$636,097.18`)**.
 2. **Deploy Tiered Dual-Stage Fraud Queues:** Route new applicants using the Pre-Decision model (top 5% captures **23.06%** of observed fraud at **4.61x** lift, led by shared IP/device clusters and loan-to-income spikes) for step-up KYC, and continuously monitor active accounts with the Ongoing model (top 5% captures **63.27%** at **12.65x** lift, triggered by failed-transaction velocity and international spikes).
 3. **Close GL Suspense & Payout Settlement Backlogs:** Define formal accounting rules for the **148 `Fee Adjustment` rows (`$10,720.42`)** quarantined under `Pending GL Mapping (Unmapped)`, and prioritize clearing the **245 `Unrecorded / Pending Disbursement` loans (`$2,581,106.14`)** and **134 `Disbursement Failed` loans (`$1,448,320.88`)** before period close.
 
@@ -168,6 +181,9 @@ Both variants share an identical `Pipeline(SimpleImputer(strategy="median") + Ra
 
 ```text
 lending-antifraud-recon/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                     # GitHub Actions CI: generate, pipeline, pytest & AppTest
 ├── config/
 │   └── data_gen_config.yaml           # Seed, population, fraud DGP & anti-leakage guardrails
 ├── data/

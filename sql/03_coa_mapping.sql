@@ -6,8 +6,9 @@
 --   2. 'Failed' / non-settled transactions are excluded (debit = 0, credit = 0).
 --   3. Unknown / 'Fee Adjustment' types are quarantined for Accounting Review
 --      with zero GL debit/credit postings.
---   4. Unrounded SUMs are used for posted debit/credit totals to tie out to
---      01_reconciliation.sql to $0.00.
+--   4. Final aggregated totals are rounded to 2 decimal places
+--      (ROUND(SUM(...), 2)) while preserving exact $0.00 tie-out to
+--      01_reconciliation.sql.
 -- ============================================================================
 
 WITH classified_transactions AS (

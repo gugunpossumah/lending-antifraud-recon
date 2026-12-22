@@ -11,6 +11,7 @@ WITH device_sharing AS (
         device_id,
         COUNT(DISTINCT customer_id) AS device_shared_customers
     FROM loan_applications
+    WHERE device_id IS NOT NULL
     GROUP BY device_id
 ),
 ip_sharing AS (
@@ -18,6 +19,7 @@ ip_sharing AS (
         ip_address,
         COUNT(DISTINCT customer_id) AS ip_shared_customers
     FROM loan_applications
+    WHERE ip_address IS NOT NULL
     GROUP BY ip_address
 ),
 app_enriched AS (

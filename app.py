@@ -6,7 +6,9 @@ from ``data/processed/`` with zero hardcoded figures.
 
 from __future__ import annotations
 
+import inspect
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -26,15 +28,11 @@ st.set_page_config(
 # ============================================================================
 PROCESSED_DIR = Path(__file__).resolve().parent / "data" / "processed"
 
-COLOR_INK = "#0F172A"
 COLOR_TEAL = "#0F766E"
-COLOR_TEAL_SOFT = "#CCFBF1"
 COLOR_STEEL = "#0E7490"
 COLOR_AMBER = "#B45309"
 COLOR_AMBER_BRIGHT = "#D97706"
-COLOR_AMBER_SOFT = "#FEF3C7"
 COLOR_CRIMSON = "#B91C1C"
-COLOR_CRIMSON_SOFT = "#FEE2E2"
 COLOR_SLATE = "#475569"
 COLOR_GRID = "rgba(15, 23, 42, 0.08)"
 
@@ -107,6 +105,25 @@ st.markdown(
 # ============================================================================
 # HELPERS & DATA LOADING
 # ============================================================================
+_SUPPORTS_DELTA_ARROW = "delta_arrow" in inspect.signature(st.metric).parameters
+
+
+def metric_info(
+    container: Any,
+    label: str,
+    value: str,
+    delta: str | None = None,
+    help: str | None = None,
+) -> None:
+    """Render an st.metric card without misleading trend arrows on static sub-labels."""
+    kwargs: dict[str, Any] = {"delta_color": "off"}
+    if help is not None:
+        kwargs["help"] = help
+    if _SUPPORTS_DELTA_ARROW and delta is not None:
+        kwargs["delta_arrow"] = "off"
+    container.metric(label, value, delta, **kwargs)
+
+
 def format_usd_compact(value: float) -> str:
     abs_val = abs(value)
     sign = "-" if value < 0 else ""
@@ -332,30 +349,30 @@ with tab1:
     )
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric(
+    metric_info(
+        k1,
         "Total Customers",
         f"{total_customers:,}",
         f"Mean score: {df_scores['active_risk_score'].mean():.2f}",
-        delta_color="off",
     )
-    k2.metric(
+    metric_info(
+        k2,
         f"High-Risk Queue (> {high_risk_threshold})",
         f"{len(high_risk_df):,}",
         f"{queue_share_pct:.2f}% of portfolio ({len(medium_risk_df):,} medium)",
-        delta_color="off",
     )
-    k3.metric(
+    metric_info(
+        k3,
         "Fraud Capture Rate (Recall)",
         f"{capture_rate_high:.1f}%",
         f"{captured_frauds_high:,} of {total_actual_frauds:,} observed cases",
-        delta_color="off",
         help="Share of observed fraud customers assigned to the High-Risk tier at the active cutoff.",
     )
-    k4.metric(
+    metric_info(
+        k4,
         "Alert Precision",
         f"{precision_high:.1f}%",
         f"{false_alarms_high:,} false alarms",
-        delta_color="off",
         help="Share of High-Risk queued customers with an observed fraud flag.",
     )
 
@@ -546,31 +563,31 @@ with tab2:
         )
 
     r1, r2, r3, r4 = st.columns(4)
-    r1.metric(
+    metric_info(
+        r1,
         "Total Approved",
         format_usd_compact(total_approved),
         f"{len(approved_scope_df):,} applications",
-        delta_color="off",
         help=f"Exact total approved principal: ${total_approved:,.2f}",
     )
-    r2.metric(
+    metric_info(
+        r2,
         "Settled Disbursement",
         format_usd_compact(total_settled),
         f"{total_settled / total_approved * 100.0 if total_approved else 0.0:.2f}% of approved",
-        delta_color="off",
         help=f"Exact settled disbursement volume (ties to GL): ${total_settled:,.2f}",
     )
-    r3.metric(
+    metric_info(
+        r3,
         "Reconciled Rate",
         f"{reconciled_rate_pct:.2f}%",
         f"{len(approved_scope_df) - len(reconciled_df):,} approved exceptions",
-        delta_color="off",
     )
-    r4.metric(
+    metric_info(
+        r4,
         "Unauthorized Disbursement",
         f"{len(unauth_df):,} cases",
         format_usd_compact(unauth_amount),
-        delta_color="off",
         help=f"Exact unapproved settled disbursements: ${unauth_amount:,.2f}",
     )
 
@@ -646,7 +663,18 @@ with tab2:
             },
         )
         fig_recon_var.update_traces(textposition="outside", cliponaxis=False)
-        if not use_log_scale and not recon_var_plot.empty:
+        if use_log_scale and not recon_var_plot.empty:
+            min_v = float(recon_var_plot["abs_variance"].min())
+            max_v = float(recon_var_plot["abs_variance"].max())
+            fig_recon_var.update_xaxes(
+                tickvals=[100_000, 300_000, 1_000_000, 3_000_000],
+                ticktext=["$100K", "$300K", "$1M", "$3M"],
+                minor_showgrid=False,
+            )
+            fig_recon_var.update_layout(
+                xaxis_range=[math.log10(max(min_v * 0.65, 1.0)), math.log10(max_v * 2.1)]
+            )
+        elif not recon_var_plot.empty:
             fig_recon_var.update_layout(
                 xaxis_range=[0, float(recon_var_plot["abs_variance"].max()) * 1.25]
             )
@@ -694,13 +722,13 @@ with tab2:
                 "recon_id": st.column_config.TextColumn("Recon ID"),
                 "application_id": st.column_config.TextColumn("Application ID"),
                 "customer_id": st.column_config.TextColumn("Customer ID"),
-                "approved_amount": st.column_config.NumberColumn("Approved (USD)", format="$%,.2f"),
+                "approved_amount": st.column_config.NumberColumn("Approved (USD)", format="dollar"),
                 "total_disb_trx": st.column_config.NumberColumn("Disb Trx", format="%d"),
                 "success_disb_count": st.column_config.NumberColumn("Success", format="%d"),
                 "failed_disb_count": st.column_config.NumberColumn("Failed", format="%d"),
-                "settled_disb_amount": st.column_config.NumberColumn("Settled Disb (USD)", format="$%,.2f"),
-                "failed_disb_amount": st.column_config.NumberColumn("Failed Disb (USD)", format="$%,.2f"),
-                "unreconciled_variance": st.column_config.NumberColumn("Variance (USD)", format="$%,.2f"),
+                "settled_disb_amount": st.column_config.NumberColumn("Settled Disb (USD)", format="dollar"),
+                "failed_disb_amount": st.column_config.NumberColumn("Failed Disb (USD)", format="dollar"),
+                "unreconciled_variance": st.column_config.NumberColumn("Variance (USD)", format="dollar"),
                 "reconciliation_status": st.column_config.TextColumn("Reconciliation Status"),
             },
         )
@@ -747,42 +775,51 @@ with tab3:
     )
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric(
+    metric_info(
+        c1,
         "Posted to GL (Dr = Cr)",
         format_usd_compact(posted_debit),
         f"{int(posted_df['total_transactions'].sum()):,} settled trx",
-        delta_color="off",
         help=f"Exact GL Debit = ${posted_debit:,.2f} | Credit = ${posted_credit:,.2f}",
     )
-    c2.metric(
+    metric_info(
+        c2,
         "Pending GL Mapping",
         format_usd_compact(pending_amt),
         f"{pending_trx:,} unmapped trx",
-        delta_color="off",
         help=f"Exact unmapped nominal held out of GL postings: ${pending_amt:,.2f}",
     )
-    c3.metric(
+    metric_info(
+        c3,
         "Excluded from GL (Failed)",
         format_usd_compact(excluded_amt),
         f"{excluded_trx:,} failed trx",
-        delta_color="off",
         help=f"Exact non-settled transaction volume excluded from GL: ${excluded_amt:,.2f}",
     )
-    c4.metric(
+    metric_info(
+        c4,
         "Realized Fraud in GL",
         format_usd_compact(realized_fraud_amt),
         f"{realized_fraud_cnt:,} flagged posted trx",
-        delta_color="off",
         help=f"Flagged fraud transactions posted to GL: ${realized_fraud_amt:,.2f}",
     )
 
-    status_choices = [GL_POSTED, GL_PENDING, GL_EXCLUDED]
-    available_statuses = [s for s in status_choices if s in df_coa["gl_posting_status"].values]
-    gl_filter = st.radio(
-        "Filter GL Posting Status",
-        options=["All GL Statuses"] + available_statuses,
-        horizontal=True,
-    )
+    coa_ctrl_left, coa_ctrl_right = st.columns([3, 2])
+    with coa_ctrl_left:
+        status_choices = [GL_POSTED, GL_PENDING, GL_EXCLUDED]
+        available_statuses = [s for s in status_choices if s in df_coa["gl_posting_status"].values]
+        gl_filter = st.radio(
+            "Filter GL Posting Status",
+            options=["All GL Statuses"] + available_statuses,
+            horizontal=True,
+        )
+    with coa_ctrl_right:
+        use_coa_log_scale = st.toggle(
+            "Use logarithmic scale for fraud exposure",
+            value=True,
+            help="Makes smaller transaction channels (including unmapped Fee Adjustment) legible alongside Loan Disbursement.",
+        )
+
     df_coa_view = (
         df_coa
         if gl_filter == "All GL Statuses"
@@ -797,14 +834,52 @@ with tab3:
             y="flagged_fraud_amount",
             color="transaction_status",
             barmode="group",
+            log_y=use_coa_log_scale,
+            text=df_coa_view["flagged_fraud_amount"].map(
+                lambda v: format_usd_compact(v) if v > 0 else ""
+            ),
             title="Flagged Fraud Exposure by Transaction Type & Status (USD)",
             labels={
                 "transaction_type": "Transaction Type",
-                "flagged_fraud_amount": "Flagged Fraud Amount (USD)",
+                "flagged_fraud_amount": "Flagged Fraud Amount (USD)"
+                + (" — Log Scale" if use_coa_log_scale else ""),
                 "transaction_status": "Status",
             },
             color_discrete_map={"Success": COLOR_CRIMSON, "Failed": COLOR_SLATE},
         )
+        fig_coa.update_traces(
+            textposition="outside",
+            textfont=dict(size=10),
+            cliponaxis=False,
+        )
+        if use_coa_log_scale:
+            pos_vals = df_coa_view.loc[
+                df_coa_view["flagged_fraud_amount"] > 0, "flagged_fraud_amount"
+            ]
+            if not pos_vals.empty:
+                min_pos = float(pos_vals.min())
+                max_pos = float(pos_vals.max())
+                cand_ticks = [
+                    (10, "$10"),
+                    (100, "$100"),
+                    (1_000, "$1K"),
+                    (10_000, "$10K"),
+                    (100_000, "$100K"),
+                    (1_000_000, "$1M"),
+                    (10_000_000, "$10M"),
+                ]
+                chosen = [
+                    (v, lbl) for v, lbl in cand_ticks if min_pos * 0.4 <= v <= max_pos * 3.0
+                ]
+                if chosen:
+                    fig_coa.update_yaxes(
+                        tickvals=[v for v, _ in chosen],
+                        ticktext=[lbl for _, lbl in chosen],
+                        minor_showgrid=False,
+                    )
+                fig_coa.update_layout(
+                    yaxis_range=[math.log10(max(min_pos * 0.5, 1.0)), math.log10(max_pos * 2.8)]
+                )
         fig_coa.update_xaxes(tickangle=-20)
         st.plotly_chart(style_plotly(fig_coa), width="stretch")
 
@@ -838,6 +913,15 @@ with tab3:
             hovertemplate="%{label}<br>$%{value:,.2f} (%{percent})<extra></extra>",
         )
         st.plotly_chart(style_plotly(fig_donut), width="stretch")
+        if pending_fraud_amt > 0:
+            total_fraud_amt = excluded_fraud_amt + realized_fraud_amt + pending_fraud_amt
+            pending_share_pct = (
+                pending_fraud_amt / total_fraud_amt * 100.0 if total_fraud_amt > 0 else 0.0
+            )
+            st.caption(
+                f"Note: Pending GL Mapping (${pending_fraud_amt:,.2f} / "
+                f"{pending_share_pct:.3f}%) is quarantined and too small to render visibly at scale."
+            )
 
     st.download_button(
         label=f"Export COA Summary CSV ({len(df_coa_view):,} rows)",
@@ -849,9 +933,11 @@ with tab3:
     if df_coa_view.empty:
         st.info("No COA rows match the selected GL posting status.")
     else:
+        coa_table_height = 530 if len(df_coa_view) >= 12 else "auto"
         st.dataframe(
             df_coa_view,
             width="stretch",
+            height=coa_table_height,
             hide_index=True,
             column_config={
                 "transaction_type": st.column_config.TextColumn("Transaction Type"),
@@ -861,11 +947,11 @@ with tab3:
                 "credit_account": st.column_config.TextColumn("Credit Account"),
                 "coa_journal_mapping": st.column_config.TextColumn("Journal Entry Mapping"),
                 "total_transactions": st.column_config.NumberColumn("Trx Count", format="%d"),
-                "total_nominal_amount": st.column_config.NumberColumn("Nominal (USD)", format="$%,.2f"),
-                "total_debit": st.column_config.NumberColumn("Total Debit (USD)", format="$%,.2f"),
-                "total_credit": st.column_config.NumberColumn("Total Credit (USD)", format="$%,.2f"),
+                "total_nominal_amount": st.column_config.NumberColumn("Nominal (USD)", format="dollar"),
+                "total_debit": st.column_config.NumberColumn("Total Debit (USD)", format="dollar"),
+                "total_credit": st.column_config.NumberColumn("Total Credit (USD)", format="dollar"),
                 "flagged_fraud_count": st.column_config.NumberColumn("Fraud Trx", format="%d"),
-                "flagged_fraud_amount": st.column_config.NumberColumn("Fraud Exposure (USD)", format="$%,.2f"),
+                "flagged_fraud_amount": st.column_config.NumberColumn("Fraud Exposure (USD)", format="dollar"),
             },
         )
 
@@ -961,20 +1047,28 @@ with tab4:
                         go.Indicator(
                             mode="gauge+number",
                             value=active_val,
+                            number={"valueformat": ".2f"},
                             title={"text": f"{active_short_name} Score — {tier_val}"},
                             gauge={
                                 "axis": {"range": [0, 100]},
-                                "bar": {"color": COLOR_INK},
+                                "bar": {"color": "#14B8A6"},
+                                "bgcolor": "rgba(0,0,0,0)",
                                 "steps": [
-                                    {"range": [0, medium_risk_threshold], "color": COLOR_TEAL_SOFT},
+                                    {
+                                        "range": [0, medium_risk_threshold],
+                                        "color": "rgba(16, 185, 129, 0.20)",
+                                    },
                                     {
                                         "range": [medium_risk_threshold, high_risk_threshold],
-                                        "color": COLOR_AMBER_SOFT,
+                                        "color": "rgba(245, 158, 11, 0.22)",
                                     },
-                                    {"range": [high_risk_threshold, 100], "color": COLOR_CRIMSON_SOFT},
+                                    {
+                                        "range": [high_risk_threshold, 100],
+                                        "color": "rgba(239, 68, 68, 0.24)",
+                                    },
                                 ],
                                 "threshold": {
-                                    "line": {"color": COLOR_CRIMSON, "width": 3},
+                                    "line": {"color": "#EF4444", "width": 3},
                                     "thickness": 0.75,
                                     "value": high_risk_threshold,
                                 },
@@ -1034,17 +1128,21 @@ with tab4:
                             "exceptions requiring review."
                         )
 
+                    recon_lookup_cols = [c for c in recon_match.columns if c != "customer_id"]
                     st.dataframe(
-                        recon_match,
+                        recon_match[recon_lookup_cols],
                         width="stretch",
                         hide_index=True,
                         column_config={
                             "recon_id": st.column_config.TextColumn("Recon ID"),
                             "application_id": st.column_config.TextColumn("Application ID"),
-                            "approved_amount": st.column_config.NumberColumn("Approved", format="$%,.2f"),
-                            "settled_disb_amount": st.column_config.NumberColumn("Settled Disb", format="$%,.2f"),
-                            "failed_disb_amount": st.column_config.NumberColumn("Failed Disb", format="$%,.2f"),
-                            "unreconciled_variance": st.column_config.NumberColumn("Variance", format="$%,.2f"),
+                            "approved_amount": st.column_config.NumberColumn("Approved", format="dollar"),
+                            "total_disb_trx": st.column_config.NumberColumn("Disb Trx", format="%d"),
+                            "success_disb_count": st.column_config.NumberColumn("Success", format="%d"),
+                            "failed_disb_count": st.column_config.NumberColumn("Failed", format="%d"),
+                            "settled_disb_amount": st.column_config.NumberColumn("Settled Disb", format="dollar"),
+                            "failed_disb_amount": st.column_config.NumberColumn("Failed Disb", format="dollar"),
+                            "unreconciled_variance": st.column_config.NumberColumn("Variance", format="dollar"),
                             "reconciliation_status": st.column_config.TextColumn("Status"),
                         },
                     )
