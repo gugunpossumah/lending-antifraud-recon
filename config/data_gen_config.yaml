@@ -1,0 +1,122 @@
+# Synthetic Fintech Lending & Anti-Fraud Data Generation Config (v2.0)
+random_seed: 42
+currency: USD
+
+population:
+  num_customers: 12000
+  num_applications: 18000
+  min_apps_per_customer: 1
+  max_apps_per_customer: 4
+  extra_app_weights: [0.58, 0.30, 0.09, 0.03]  # 0, 1, 2, or 3 extra apps per customer
+  date_start: "2025-01-01"
+  date_end: "2025-12-31"
+
+applications:
+  loan_amount_min: 1000.0
+  loan_amount_max: 25000.0
+  monthly_income_min: 800.0
+  monthly_income_max: 15000.0
+  monthly_income_log_mean: 8.10
+  monthly_income_log_std: 0.55
+  credit_score_min: 500
+  credit_score_max: 850
+  credit_score_mean: 685.0
+  credit_score_std: 68.0
+  dti_min: 0.05
+  dti_max: 0.75
+  high_lti_spike_prob: 0.075
+  rapid_repeat_prob: 0.25
+  late_night_prob: 0.09
+  shared_device_clusters: 130
+  shared_device_size_min: 3
+  shared_device_size_max: 7
+  shared_ip_clusters: 110
+  shared_ip_size_min: 4
+  shared_ip_size_max: 10
+  shared_ip_overlap_prob: 0.25
+  alt_app_device_prob: 0.05
+  alt_app_ip_prob: 0.06
+  target_approved_rate: 0.78
+
+underwriting_model:
+  credit_score_weight: 0.022      # centered at 650
+  dti_weight: -3.2                # centered at 0.35
+  lti_weight: -0.25               # centered at 3.0
+  noise_std: 0.90
+
+fraud_dgp:
+  target_customer_fraud_rate: 0.0325
+  target_rate_bounds: [0.030, 0.035]
+  noise_std: 0.65
+  weights:
+    shared_device_cluster: 1.65   # device used by >= 3 distinct customers
+    shared_ip_burst: 1.45         # IP used by >= 4 distinct customers
+    high_lti_spike: 1.20          # loan_amount_requested / monthly_income > 6
+    low_credit_high_dti: 1.15     # credit_score < 600 and DTI > 0.45
+    rapid_repeat_app: 1.35        # >= 2 apps within 24h
+    late_night_app: 0.90          # apply hour in 00:00–04:59
+  thresholds:
+    shared_device_min_customers: 3
+    shared_ip_min_customers: 4
+    high_lti_ratio: 6.0
+    low_credit_score: 600
+    high_dti_ratio: 0.45
+    rapid_repeat_hours: 24
+    late_night_end_hour: 4
+  modality_probs:
+    app_only: 0.30
+    trx_only: 0.25
+    both: 0.45
+  fraud_app_flag_prob: 0.75
+  fraud_trx_flag_fraction_max: 0.45
+  unauthorized_disb_fraud_weight: 5.0
+
+disbursement_reconciliation:
+  scenario_probs:
+    reconciled: 0.935
+    reconciled_with_prior_failed_retry: 0.015
+    unrecorded_pending: 0.020
+    under_disbursement: 0.012
+    over_disbursement: 0.008
+    disbursement_failed_only: 0.010
+  under_disb_ratio_range: [0.70, 0.95]
+  over_disb_duplicate_prob: 0.50
+  over_disb_excess_ratio_range: [1.05, 1.30]
+  failed_only_two_attempts_prob: 0.35
+  num_unauthorized_disbursements: 50
+  num_orphan_failed_disbursements: 15
+  orphan_amount_range: [1000.0, 15000.0]
+
+transactions:
+  non_disb_min_per_customer: 3
+  non_disb_max_per_customer: 9
+  approved_extra_emi_prob: 0.85
+  non_fraud_fail_prob: 0.022
+  fraud_fail_prob: 0.22
+  non_fraud_intl_prob: 0.04
+  fraud_intl_prob: 0.14
+  non_fraud_alt_device_prob: 0.05
+  fraud_alt_device_prob: 0.18
+  num_fee_adjustments: 150
+  fee_adjustment_amount_range: [5.0, 150.0]
+  type_weights:
+    EMI Payment: 0.18
+    Deposit: 0.22
+    Bill Payment: 0.20
+    Fund Transfer: 0.20
+    Card Payment: 0.20
+
+anti_leakage_guardrails:
+  failed_trx_customer_fraud_rate_min: 0.10
+  failed_trx_customer_fraud_rate_max: 0.55
+  declined_apps_customer_fraud_rate_min: 0.001
+  non_fraud_trx_fail_rate_min: 0.015
+  non_fraud_trx_fail_rate_max: 0.035
+  fraud_trx_fail_rate_min: 0.15
+  fraud_trx_fail_rate_max: 0.25
+  max_single_feature_purity_exclusive_limit: 1.0
+
+outputs:
+  loan_applications_path: "data/raw/loan_applications.csv"
+  transactions_path: "data/raw/transactions.csv"
+  audit_profile_path: "docs/data_audit_profile.md"

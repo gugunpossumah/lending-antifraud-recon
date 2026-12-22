@@ -3,16 +3,20 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
 .ipynb_checkpoints/
 
 # Secrets & local configs
 .env
 .streamlit/secrets.toml
 
-# Local SQLite database & raw large datasets (keep summary_*.csv for Streamlit Cloud)
+# Local SQLite database & raw datasets (keep data/processed/*.csv and *.json tracked for Streamlit Cloud)
 *.db
 *.sqlite
 *.sqlite3
+data/raw/*.csv
+!data/processed/*.csv
+!data/processed/*.json
 loan_applications.csv
 transactions.csv
 
