@@ -1,0 +1,94 @@
+{
+  "cv_config": {
+    "n_splits": 5,
+    "random_state": 42,
+    "decision_threshold": 0.5,
+    "model_type": "Pipeline(SimpleImputer(median) + RandomForestClassifier)",
+    "rf_params": {
+      "n_estimators": 200,
+      "max_depth": 8,
+      "min_samples_leaf": 5,
+      "class_weight": "balanced",
+      "random_state": 42,
+      "n_jobs": -1
+    }
+  },
+  "dataset_summary": {
+    "n_customers": 12000,
+    "n_applications": 18000,
+    "n_transactions": 94814,
+    "n_observed_fraud_customers": 373,
+    "observed_fraud_rate_pct": 3.1083
+  },
+  "pre_decision_model": {
+    "features": [
+      "f1_total_loan_apps",
+      "f2_max_loan_requested",
+      "f3_avg_monthly_income",
+      "f4_min_credit_score",
+      "f5_max_dti_ratio",
+      "f6_loan_to_income_ratio",
+      "f7_max_device_shared_customers",
+      "f8_max_ip_shared_customers",
+      "f9_rapid_repeat_apps_24h",
+      "f10_late_night_app_count"
+    ],
+    "n_features": 10,
+    "roc_auc": 0.699495,
+    "pr_auc": 0.102642,
+    "f1_at_05": 0.150224,
+    "precision_at_05": 0.094968,
+    "recall_at_05": 0.359249,
+    "recall_at_top_5pct": 0.230563,
+    "precision_at_top_5pct": 0.143333,
+    "lift_at_top_5pct": 4.6113,
+    "recall_at_top_10pct": 0.335121,
+    "precision_at_top_10pct": 0.104167,
+    "confusion_matrix": {
+      "tn": 10350,
+      "fp": 1277,
+      "fn": 239,
+      "tp": 134
+    },
+    "top_4_feature_importance_share": 0.516924
+  },
+  "ongoing_monitoring_model": {
+    "features": [
+      "f1_total_loan_apps",
+      "f2_max_loan_requested",
+      "f3_avg_monthly_income",
+      "f4_min_credit_score",
+      "f5_max_dti_ratio",
+      "f6_loan_to_income_ratio",
+      "f7_max_device_shared_customers",
+      "f8_max_ip_shared_customers",
+      "f9_rapid_repeat_apps_24h",
+      "f10_late_night_app_count",
+      "f11_declined_apps_count",
+      "f12_rejection_rate",
+      "f13_total_trx_count",
+      "f14_trx_amount_spike_ratio",
+      "f15_failed_trx_count",
+      "f16_zero_balance_drain_count",
+      "f17_intl_trx_count"
+    ],
+    "n_features": 17,
+    "roc_auc": 0.906898,
+    "pr_auc": 0.499237,
+    "f1_at_05": 0.403496,
+    "precision_at_05": 0.277,
+    "recall_at_05": 0.742627,
+    "recall_at_top_5pct": 0.632708,
+    "precision_at_top_5pct": 0.393333,
+    "lift_at_top_5pct": 12.6542,
+    "recall_at_top_10pct": 0.758713,
+    "precision_at_top_10pct": 0.235833,
+    "confusion_matrix": {
+      "tn": 10904,
+      "fp": 723,
+      "fn": 96,
+      "tp": 277
+    },
+    "top_4_feature_importance_share": 0.687625
+  }
+}

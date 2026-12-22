@@ -1,37 +1,94 @@
 -- ============================================================================
 -- 03_coa_mapping.sql
--- Automated Chart of Accounts (COA) Mapping & Fraud Financial Exposure
--- Ensures Failed/Non-Settled transactions are excluded from General Ledger (GL)
+-- Automated Chart of Accounts (COA) Double-Entry Mapping & Fraud Exposure
+-- Enforces:
+--   1. Only settled ('Success') transactions post to the General Ledger (GL).
+--   2. 'Failed' / non-settled transactions are excluded (debit = 0, credit = 0).
+--   3. Unknown / 'Fee Adjustment' types are quarantined for Accounting Review
+--      with zero GL debit/credit postings.
+--   4. Unrounded SUMs are used for posted debit/credit totals to tie out to
+--      01_reconciliation.sql to $0.00.
 -- ============================================================================
 
+WITH classified_transactions AS (
+    SELECT
+        transaction_id,
+        transaction_type,
+        transaction_status,
+        transaction_amount,
+        COALESCE(trx_fraud_flag, 0) AS trx_fraud_flag,
+        CASE
+            WHEN transaction_status = 'Success' THEN 'Posted to GL'
+            ELSE 'Excluded from GL'
+        END AS gl_posting_status,
+        CASE
+            WHEN transaction_status != 'Success' THEN 'EXCLUDED'
+            WHEN transaction_type = 'Loan Disbursement' THEN '1-1300 Loan Receivable'
+            WHEN transaction_type = 'EMI Payment' THEN '1-1100 Cash & Bank'
+            WHEN transaction_type = 'Deposit' THEN '1-1100 Cash & Bank'
+            WHEN transaction_type IN ('Bill Payment', 'Card Payment', 'Fund Transfer')
+                THEN '2-1100 Customer Deposits'
+            ELSE 'UNMAPPED'
+        END AS debit_account,
+        CASE
+            WHEN transaction_status != 'Success' THEN 'EXCLUDED'
+            WHEN transaction_type = 'Loan Disbursement' THEN '1-1100 Cash & Bank'
+            WHEN transaction_type = 'EMI Payment' THEN '1-1300 Loan Receivable'
+            WHEN transaction_type = 'Deposit' THEN '2-1100 Customer Deposits'
+            WHEN transaction_type IN ('Bill Payment', 'Card Payment', 'Fund Transfer')
+                THEN '1-1100 Cash & Bank'
+            ELSE 'UNMAPPED'
+        END AS credit_account,
+        CASE
+            WHEN transaction_status != 'Success'
+                THEN 'No GL Posting (Failed / Non-Settled Transaction)'
+            WHEN transaction_type = 'Loan Disbursement'
+                THEN 'Dr 1-1300 Loan Receivable / Cr 1-1100 Cash & Bank'
+            WHEN transaction_type = 'EMI Payment'
+                THEN 'Dr 1-1100 Cash & Bank / Cr 1-1300 Loan Receivable'
+            WHEN transaction_type = 'Deposit'
+                THEN 'Dr 1-1100 Cash & Bank / Cr 2-1100 Customer Deposits'
+            WHEN transaction_type IN ('Bill Payment', 'Card Payment', 'Fund Transfer')
+                THEN 'Dr 2-1100 Customer Deposits / Cr 1-1100 Cash & Bank'
+            ELSE 'Unmapped Account (Accounting Review Required)'
+        END AS coa_journal_mapping,
+        CASE
+            WHEN transaction_status = 'Success'
+             AND transaction_type IN (
+                 'Loan Disbursement',
+                 'EMI Payment',
+                 'Deposit',
+                 'Bill Payment',
+                 'Card Payment',
+                 'Fund Transfer'
+             )
+            THEN 1
+            ELSE 0
+        END AS is_posted_mapped
+    FROM transactions
+)
 SELECT
     transaction_type,
     transaction_status,
-    CASE
-        WHEN transaction_status = 'Success' THEN 'Posted to GL'
-        ELSE 'Excluded from GL'
-    END AS gl_posting_status,
-    CASE
-        WHEN transaction_status != 'Success'
-            THEN 'No GL Posting (Failed / Non-Settled Transaction)'
-        WHEN transaction_type = 'Loan Disbursement'
-            THEN 'Dr 1-1300 Piutang Pinjaman / Cr 1-1100 Kas & Bank'
-        WHEN transaction_type = 'Deposit'
-            THEN 'Dr 1-1100 Kas & Bank / Cr 2-1100 Simpanan Nasabah'
-        WHEN transaction_type IN (
-            'Bill Payment', 'UPI', 'Debit Card', 'Credit Card',
-            'Net Banking', 'Fund Transfer', 'ATM Withdrawal'
-        )
-            THEN 'Dr 2-1100 Simpanan Nasabah / Cr 1-1100 Kas & Bank'
-        ELSE 'Unmapped Account (Perlu Review Accounting)'
-    END AS coa_journal_mapping,
+    gl_posting_status,
+    debit_account,
+    credit_account,
+    coa_journal_mapping,
     COUNT(transaction_id) AS total_transactions,
-    ROUND(SUM(transaction_amount), 2) AS total_nominal_amount,
-    SUM(CASE WHEN fraud_flag = 1 THEN 1 ELSE 0 END) AS flagged_fraud_count,
-    ROUND(
-        SUM(CASE WHEN fraud_flag = 1 THEN transaction_amount ELSE 0 END),
-        2
-    ) AS flagged_fraud_amount
-FROM transactions
-GROUP BY transaction_type, transaction_status
-ORDER BY gl_posting_status DESC, total_nominal_amount DESC;
+    SUM(transaction_amount) AS total_nominal_amount,
+    SUM(CASE WHEN is_posted_mapped = 1 THEN transaction_amount ELSE 0.0 END) AS total_debit,
+    SUM(CASE WHEN is_posted_mapped = 1 THEN transaction_amount ELSE 0.0 END) AS total_credit,
+    SUM(CASE WHEN trx_fraud_flag = 1 THEN 1 ELSE 0 END) AS flagged_fraud_count,
+    SUM(CASE WHEN trx_fraud_flag = 1 THEN transaction_amount ELSE 0.0 END) AS flagged_fraud_amount
+FROM classified_transactions
+GROUP BY
+    transaction_type,
+    transaction_status,
+    gl_posting_status,
+    debit_account,
+    credit_account,
+    coa_journal_mapping
+ORDER BY
+    gl_posting_status DESC,
+    total_nominal_amount DESC,
+    transaction_type ASC;
