@@ -85,15 +85,19 @@ def test_failed_transactions_excluded_from_gl(coa_df: pd.DataFrame) -> None:
 
 
 def test_coa_double_entry_balance(coa_df: pd.DataFrame) -> None:
-    posted_mapped = coa_df[
-        (coa_df["gl_posting_status"] == "Posted to GL")
-        & (coa_df["debit_account"] != "UNMAPPED")
-    ]
+    posted_mapped = coa_df[coa_df["gl_posting_status"] == "Posted to GL"]
     assert len(posted_mapped) > 0, "Expected mapped GL rows"
+    assert (posted_mapped["debit_account"] != "UNMAPPED").all(), (
+        "Unmapped rows must not have gl_posting_status == 'Posted to GL'"
+    )
     total_debit = float(posted_mapped["total_debit"].sum())
     total_credit = float(posted_mapped["total_credit"].sum())
+    total_nominal = float(posted_mapped["total_nominal_amount"].sum())
     assert math.isclose(total_debit, total_credit, abs_tol=1e-6), (
         f"GL double-entry imbalance: debit={total_debit}, credit={total_credit}"
+    )
+    assert abs(total_nominal - total_debit) <= 0.01, (
+        f"Posted to GL nominal ({total_nominal}) does not equal total_debit ({total_debit})"
     )
 
     fee_success = coa_df[
@@ -101,6 +105,7 @@ def test_coa_double_entry_balance(coa_df: pd.DataFrame) -> None:
         & (coa_df["transaction_status"] == "Success")
     ]
     assert len(fee_success) == 1, "Expected Fee Adjustment (Success) row for exception audit"
+    assert fee_success["gl_posting_status"].iloc[0] == "Pending GL Mapping (Unmapped)"
     assert fee_success["debit_account"].iloc[0] == "UNMAPPED"
     assert fee_success["credit_account"].iloc[0] == "UNMAPPED"
     assert "Unmapped Account" in fee_success["coa_journal_mapping"].iloc[0]

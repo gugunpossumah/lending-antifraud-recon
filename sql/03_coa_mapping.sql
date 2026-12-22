@@ -18,8 +18,16 @@ WITH classified_transactions AS (
         transaction_amount,
         COALESCE(trx_fraud_flag, 0) AS trx_fraud_flag,
         CASE
-            WHEN transaction_status = 'Success' THEN 'Posted to GL'
-            ELSE 'Excluded from GL'
+            WHEN transaction_status != 'Success' THEN 'Excluded from GL'
+            WHEN transaction_type IN (
+                'Loan Disbursement',
+                'EMI Payment',
+                'Deposit',
+                'Bill Payment',
+                'Card Payment',
+                'Fund Transfer'
+            ) THEN 'Posted to GL'
+            ELSE 'Pending GL Mapping (Unmapped)'
         END AS gl_posting_status,
         CASE
             WHEN transaction_status != 'Success' THEN 'EXCLUDED'
@@ -75,11 +83,11 @@ SELECT
     credit_account,
     coa_journal_mapping,
     COUNT(transaction_id) AS total_transactions,
-    SUM(transaction_amount) AS total_nominal_amount,
-    SUM(CASE WHEN is_posted_mapped = 1 THEN transaction_amount ELSE 0.0 END) AS total_debit,
-    SUM(CASE WHEN is_posted_mapped = 1 THEN transaction_amount ELSE 0.0 END) AS total_credit,
+    ROUND(SUM(transaction_amount), 2) AS total_nominal_amount,
+    ROUND(SUM(CASE WHEN is_posted_mapped = 1 THEN transaction_amount ELSE 0.0 END), 2) AS total_debit,
+    ROUND(SUM(CASE WHEN is_posted_mapped = 1 THEN transaction_amount ELSE 0.0 END), 2) AS total_credit,
     SUM(CASE WHEN trx_fraud_flag = 1 THEN 1 ELSE 0 END) AS flagged_fraud_count,
-    SUM(CASE WHEN trx_fraud_flag = 1 THEN transaction_amount ELSE 0.0 END) AS flagged_fraud_amount
+    ROUND(SUM(CASE WHEN trx_fraud_flag = 1 THEN transaction_amount ELSE 0.0 END), 2) AS flagged_fraud_amount
 FROM classified_transactions
 GROUP BY
     transaction_type,
@@ -89,6 +97,10 @@ GROUP BY
     credit_account,
     coa_journal_mapping
 ORDER BY
-    gl_posting_status DESC,
+    CASE gl_posting_status
+        WHEN 'Posted to GL' THEN 1
+        WHEN 'Pending GL Mapping (Unmapped)' THEN 2
+        ELSE 3
+    END ASC,
     total_nominal_amount DESC,
     transaction_type ASC;

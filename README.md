@@ -1,127 +1,220 @@
-# Lending Monitoring, Anti-Fraud (FPU/FTR) & Financial Reconciliation System
+# Lending Anti-Fraud & Financial Reconciliation System (v2.0)
 
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://lending-antifraud-recon.streamlit.app/)
 
 **Live Interactive Dashboard:** https://lending-antifraud-recon.streamlit.app/
 
-End-to-end **Data Analytics, Fraud Risk Scoring & Financial Control** portfolio project yang menggabungkan **SQL (SQLite)**, **Python (`pandas`, `scikit-learn`)**, dan **Interactive BI Dashboard (`Streamlit` + `Plotly`)** untuk mengaudit pencairan pinjaman, mendeteksi nasabah berisiko fraud, serta menjaga akurasi General Ledger (Chart of Accounts).
+End-to-end analytics engineering and risk control pipeline combining **SQLite SQL**, **Python (`pandas`, `scikit-learn`, `pytest`)**, and **Streamlit + Plotly** to reconcile approved loans against disbursements, score fraud risk without target leakage, and enforce balanced double-entry General Ledger (COA) postings. Designed for transparent, reproducible auditability from raw relational tables to interactive executive reporting.
 
 ---
 
-## Executive Summary (Key Findings)
+## Executive Summary (Verified Key Metrics)
 
-Berdasarkan analisis terhadap **18,314 nasabah** (*Loan Applications / FPU*) dan **50,000 transaksi** (*Transactions / FTR*):
-
-| Area Analisis | Metrik Utama | Temuan Kunci |
+| Control Pillar | Key Metric | Verified Result (v2.0) |
 | :--- | :--- | :--- |
-| **Anti-Fraud Risk Scoring** | **18,314 nasabah** (Fraud Rate: **2.00% / 366 kasus**) | Model **All 14 Features** mencapai **ROC-AUC 0.9135** & **PR-AUC 0.7131**, mengisolasi **220 nasabah High Risk (1.20%)** untuk blokir/audit prioritas. |
-| **Two-Way Reconciliation** | **17,806 nasabah** dalam cakupan audit pencairan | Rekonsiliasi 2-arah mendeteksi **651 kasus Unauthorized Disbursement** (pencairan tanpa approval) senilai **3,685,707.13** dan **18 Orphan Failed Disbursement**. |
-| **COA & GL Audit Control** | **50,000 transaksi** (Total Nominal: **250,283,716.46**) | **255 transaksi gagal** senilai **2,207,064.06** berhasil dikecualikan dari GL (**100% terindikasi fraud**), dan **4,995 transaksi `EMI Payment`** (`24,418,610.74`) terdeteksi sebagai *Unmapped Account*. |
+| **Dataset Scope** | Customers / Applications / Transactions | **12,000** / **18,000** / **94,814** (`3.11%` / 373 observed fraud customers) |
+| **Two-Way Reconciliation** | Approved Reconciled Rate | **95.22%** (`13,403 / 14,076` Approved applications) |
+| **Unauthorized Detection** | Settled Disbursements Without Approval | **50** cases (`$360,746.76`) + **15** orphan failed attempts (`$133,951.13`) |
+| **Recon-to-COA Tie-Out** | `Loan Disbursement (Success)` & `(Failed)` Diff | **$0.00** (`$141,371,117.39` settled / `$4,256,351.36` failed) |
+| **General Ledger Control** | Balanced Double-Entry Postings (`Dr = Cr`) | **$218,953,143.82** (`91,935` trx; diff **$0.00**) |
+| **GL Exception Quarantine** | `Pending GL Mapping (Unmapped)` / `Excluded` | **148** `Fee Adjustment` (`$10,720.42`) / **2,731** `Failed` (`$6,620,117.52`) |
+| **Pre-Decision Fraud Model** | 5-Fold OOF (`10` pre-decision features) | ROC-AUC **0.6995** · PR-AUC **0.1026** · Recall@Top 5% **23.06%** · Lift **4.61x** |
+| **Ongoing Monitoring Model** | 5-Fold OOF (`17` total features) | ROC-AUC **0.9069** · PR-AUC **0.4992** · Recall@Top 5% **63.27%** · Lift **12.65x** |
+| **Automated QA Suite** | `pytest -v` (`tests/test_pipeline.py`) | **7 / 7 passed** (PK uniqueness, tie-outs, GL balance, anti-leakage bounds) |
 
 ---
 
 ## Business Problem
-Perusahaan *fintech lending* menghadapi 3 tantangan kontrol operasional dan risiko utama:
-1. **Disbursement Leakage & Reconciliation Gaps:** Ketidaksesuaian antara pengajuan pinjaman yang disetujui (*FPU / Loan Applications*) dengan realisasi pencairan dana (*FTR / Transactions*), termasuk risiko pencairan tanpa persetujuan (*Unauthorized Disbursement*) maupun kekurangan pencairan.
-2. **Multi-Channel Fraud Prioritization:** Sulitnya memprioritaskan nasabah berisiko tinggi karena sinyal fraud tersebar pada profil pengajuan kredit (*CIBIL score*, riwayat penolakan, DTI) dan perilaku transaksi (transaksi gagal, lonjakan nominal, perangkat/IP).
-3. **General Ledger (GL) Audit Accuracy:** Risiko transaksi berstatus `Failed` ikut tercatat ke jurnal akuntansi dan adanya tipe transaksi baru yang belum terpetakan pada Chart of Accounts (COA).
+
+Fintech lenders must continuously address three linked operational and financial control risks:
+
+1. **Disbursement Reconciliation & Bypass Leakage:** Single-direction checks from approved loans to payouts miss unauthorized disbursements lacking an approval record, duplicate payouts, partial payouts, and unrecorded settlements.
+2. **Leakage-Free Fraud Prioritization:** Credit risk and fraud signals span pre-decision underwriting attributes (shared devices/IPs, rapid repeats, loan-to-income spikes) and post-decision account activity (failed transactions, international spikes, drains). Mixing these without separation obscures real underwriting performance and invites target leakage.
+3. **Double-Entry General Ledger (GL) Integrity:** Failed or non-settled transactions must never pollute posted GL balances, and unmapped transaction types must be quarantined for accounting review rather than forced into incorrect accounts.
 
 ---
 
-## Architecture & Tech Stack
-- **SQL (SQLite — [`sql/`](sql/)):** Data modeling, indexing pada `customer_id`, **Two-Way Reconciliation** (`LEFT JOIN` + `UNION ALL`), rekayasa **14 fitur fraud** tingkat nasabah, serta otomasi pemetaan jurnal COA.
-- **Python ([`pipeline_colab.py`](pipeline_colab.py)):** Data quality audit (validasi duplikat & missing values), *target leakage benchmark*, **5-Fold Out-of-Fold Fraud Risk Scoring** (`RandomForestClassifier` dengan `class_weight="balanced"`), evaluasi `ROC-AUC` & `PR-AUC`, dan ekstraksi *Feature Importance*.
-- **Interactive Dashboard ([`app.py`](app.py)):** Dashboard **Streamlit + Plotly** dengan *Control Panel* slider batas risiko dinamis, grafik distribusi skor & *Top Fraud Drivers*, grafik *variance* rekonsiliasi, eksposur nominal fraud per COA, serta tombol **Export CSV** untuk tindak lanjut tim Ops/Audit.
+## Data Governance & v1.0 → v2.0 Audit Rationale
+
+Version 1.0 of this repository used the public Kaggle dataset ***Loan Application & Transaction: Fraud Detection*** by `prajwaldongre` (License: **CC0: Public Domain**, URL: https://www.kaggle.com/datasets/prajwaldongre/loan-application-and-transaction-fraud-detection).
+
+An empirical audit of v1.0 surfaced two structural defects that invalidated realistic risk and accounting interpretation:
+
+- **834x Unlinked Table Scale Mismatch:** Approved loan amounts and disbursement transaction volumes came from incompatible scales with no shared `application_id` foreign key, yielding **0% reconciled** loans.
+- **100% Deterministic Target Leakage:** Every `Failed` transaction and every `Declined` application deterministically signaled the label. Removing those leaked columns collapsed v1.0's model **ROC-AUC from `0.9135` to `0.4618`**.
+
+To preserve honest portfolio rigor, v2.0 replaces that dataset with a **deterministic (`random_seed=42`) relational synthetic fintech generator** (`src/01_generate_data.py` driven by `config/data_gen_config.yaml`). Key properties enforced by assertions and documented in [`docs/data_audit_profile.md`](docs/data_audit_profile.md):
+
+- Exact `application_id` and `customer_id` foreign-key integrity with a **0.9768x** settled-to-approved scale ratio.
+- Realistic, non-deterministic noise: `Failed` transactions span both fraud (`164`) and non-fraud (`2,567`) rows; `Declined` applications span both fraud (`129`) and non-fraud (`3,795`) rows.
+- `is_fraud_customer` is omitted from raw CSVs; `target_fraud_label` is derived strictly in SQL from observed `app_fraud_flag` or `trx_fraud_flag`.
+- Controlled edge cases embedded for accounting and audit testing (`50` unauthorized disbursements, `15` orphan failed attempts, `150` `Fee Adjustment` rows, retries, under-/over-disbursements, and pending loans).
 
 ---
 
-## Detailed Key Insights & Model Evaluation
+## System Architecture
 
-### 1. Anti-Fraud Model Evaluation (5-Fold Out-of-Fold Benchmark)
-Untuk memastikan hasil evaluasi yang jujur dan memeriksa dampak fitur historis penolakan (`f2_declined_apps_count` & `f3_rejection_rate`), dilakukan perbandingan dua skenario model menggunakan *5-Fold Stratified Out-of-Fold Cross-Validation*:
-
-| Model Variant | ROC-AUC | PR-AUC | Precision (Fraud) | True Positive | False Negative | F1-Score (Fraud) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **All 14 Features (Selected — Ongoing Risk Monitoring)** | **0.9135** | **0.7131** | 0.7343 | **246** | **120** | **0.7019** |
-| Pre-Decision 12 Features (Baseline — Without Rejection History) | 0.7673 | 0.5203 | **0.9128** | 178 | 188 | 0.6346 |
-
-- **Alasan Pemilihan Model:** Model **All 14 Features** dipilih untuk skenario *Ongoing Account Monitoring* karena menangkap **+68 kasus fraud tambahan** (246 vs 178 *True Positive*) dan menurunkan *False Negative* dari 188 menjadi 120, dengan F1-score kelas minoritas lebih unggul (`0.7019` vs `0.6346`). Model 12 fitur dipertahankan sebagai *baseline* untuk evaluasi nasabah baru (*first-time applicant*) yang belum memiliki riwayat penolakan.
-- **Segmentasi Risiko Nasabah (Rata-rata Risk Score: 19.96):**
-  - **High Risk (`Score > 70` — Block/Audit):** **220 nasabah** (`1.20%`)
-  - **Medium Risk (`Score 30–70` — Manual Review):** **5,537 nasabah** (`30.23%`)
-  - **Low Risk (`Score <= 30` — Auto-Pass):** **12,557 nasabah** (`68.57%`)
-- **Top 4 Faktor Pendorong Risiko Fraud (Menyumbang 82.00% Daya Prediksi):**
-  1. `f10_failed_trx_count` (**35.30%**) — konsisten dengan temuan audit bahwa 100% transaksi gagal berstatus fraud.
-  2. `f5_min_cibil_score` (**17.15%**) — skor kredit terendah nasabah.
-  3. `f2_declined_apps_count` (**15.04%**) — jumlah pengajuan pinjaman yang ditolak.
-  4. `f3_rejection_rate` (**14.51%**) — rasio penolakan terhadap total pengajuan nasabah.
-
----
-
-### 2. Two-Way Lending & Disbursement Reconciliation
-Total nilai pinjaman `Approved` tercatat sebesar **21,038,929,000.00**, sedangkan pencairan `Loan Disbursement` berstatus `Success` pada periode transaksi tercatat sebesar **25,223,307.13** (ditambah `Failed` sebesar **149,158.08**):
-
-| Status Rekonsiliasi | Jumlah Nasabah | Net Variance | Absolut Variance | Risiko / Tindak Lanjut |
-| :--- | :---: | :---: | :---: | :--- |
-| **Unrecorded Disbursement (Belum Cair di Trx)** | 13,325 | `16,288,037,000.00` | `16,288,037,000.00` | Verifikasi jadwal pencairan / *cut-off* periode data |
-| **Under-Disbursement (Selisih Kurang Cair)** | 3,812 | `4,729,354,400.00` | `4,729,354,400.00` | Audit pencairan parsial atau perbedaan satuan/batch |
-| **Unauthorized Disbursement (Cair Tanpa Approval)** | **651** | **`-3,685,707.13`** | **`3,685,707.13`** | **Prioritas Audit Tinggi — indikasi bypass kontrol approval** |
-| **Orphan Failed Disbursement (Gagal Tanpa Approval)** | **18** | `0.00` | `0.00` | Investigasi percobaan pencairan ilegal yang gagal |
-
-- **Total Absolut Variance:** **21,021,077,107.13** (Net Variance: **21,013,705,692.87**).
-- **Nilai Tambah Kontrol 2-Arah:** Tanpa metode `LEFT JOIN + UNION ALL`, sebanyak **669 kasus anomali** (`651` pencairan tanpa approval senilai `3,685,707.13` dan `18` percobaan gagal tanpa approval) akan luput dari rekonsiliasi satu arah biasa.
+```text
+config/data_gen_config.yaml
+            │
+            ▼
+  src/01_generate_data.py  ──►  docs/data_audit_profile.md
+            │
+            ▼
+      data/raw/*.csv  (loan_applications.csv, transactions.csv)
+            │
+            ▼
+  src/02_run_pipeline.py  ◄──  sql/01_reconciliation.sql
+   (SQLite + 5-Fold OOF        sql/02_fraud_features.sql
+    RandomForest CV)           sql/03_coa_mapping.sql
+            │                   (single source of truth)
+            ▼
+    data/processed/*
+   (4 CSVs + model_metrics.json)
+      │            │
+      ▼            ▼
+tests/test_    app.py
+pipeline.py   (Streamlit + Plotly
+ (pytest)      Interactive Dashboard)
+```
 
 ---
 
-### 3. Automated COA Journal Mapping & Fraud Financial Exposure
-Dari total **50,000 transaksi** (total nilai **250,283,716.46**):
-- **Posted to GL (`Success`):** **49,745 transaksi** senilai **248,076,652.40**.
-  - Di dalamnya masih terdapat **247 transaksi fraud lolos** senilai **1,937,852.40** yang merepresentasikan potensi kerugian finansial aktual.
-- **Excluded from GL (`Failed`):** **255 transaksi** senilai **2,207,064.06** berhasil dikecualikan agar tidak mengotori General Ledger.
-  - **Anomali Kritis:** **100% transaksi gagal (255 dari 255 transaksi)** ditandai sebagai `fraud_flag = 1`, memperkuat aturan bahwa setiap lonjakan *failed transactions* harus memicu eskalasi *fraud alert* otomatis.
-- **Total Eksposur Fraud Keseluruhan:** **502 transaksi** senilai **4,144,916.46**.
-  - **Top 3 Channel Berdasarkan Eksposur Nominal Fraud:**
-    1. **Bill Payment:** `525,717.87` (46 transaksi)
-    2. **Credit Card:** `497,318.55` (48 transaksi)
-    3. **Fund Transfer:** `479,788.37` (49 transaksi)
-  - **Top Channel Berdasarkan Frekuensi Fraud:** **UPI** (60 transaksi | `464,331.25`) dan **EMI Payment** (56 transaksi | `425,215.95`).
-- **Temuan Audit Akuntansi (`Unmapped Account Alert`):** Kontrol otomatis mendeteksi **4,995 transaksi `EMI Payment` (`Success`)** senilai **24,418,610.74** belum memiliki pemetaan akun GL.
+## Data Dictionary & SQL Pipeline
+
+### Raw Tables (`data/raw/`)
+
+- **`loan_applications.csv` (`18,000` rows, `12,000` customers):** `application_id` (PK), `customer_id`, `apply_timestamp`, `loan_amount_requested`, `monthly_income`, `credit_score`, `debt_to_income_ratio`, `device_id`, `ip_address`, `loan_status` (`Approved` / `Declined`), `app_fraud_flag`.
+- **`transactions.csv` (`94,814` rows):** `transaction_id` (PK), `application_id` (nullable FK for non-disbursement and orphan disbursement rows), `customer_id`, `trx_timestamp`, `transaction_type` (7 types), `transaction_amount`, `transaction_status` (`Success` / `Failed`), `is_international_transaction`, `device_used`, `ip_address`, `account_balance_after_transaction`, `trx_fraud_flag`.
+
+### SQL Scripts (`sql/` — executed directly from disk)
+
+- **[`sql/01_reconciliation.sql`](sql/01_reconciliation.sql):** Application-level two-way reconciliation (`LEFT JOIN` + `UNION ALL`) matching `Approved` loans against `Loan Disbursement` rows. Assigns `recon_id = COALESCE(application_id, 'ORPHAN_' || transaction_id)` so every unapproved or null-key disbursement is individually auditable, keeping intermediate sums unrounded for `$0.00` tie-out to the GL.
+- **[`sql/02_fraud_features.sql`](sql/02_fraud_features.sql):** Customer-level feature mart using CTEs and SQL window functions (`LAG` + `julianday`). Separates **10 Pre-Decision features** (`f1`–`f10`: application volume, credit/income/DTI/LTI, shared device/IP customer counts, rapid repeats ≤24h, late-night apps 00:00–04:59) from **7 post-decision / ongoing monitoring features** (`f11`–`f17`: declined count, rejection rate, total trx, amount spike ratio, failed trx count, zero-balance drains, international trx count).
+- **[`sql/03_coa_mapping.sql`](sql/03_coa_mapping.sql):** Automated double-entry COA mapping producing `debit_account`, `credit_account`, `total_debit`, `total_credit`, and fraud exposure per `transaction_type` × `transaction_status`. Classifies settled mapped entries as `Posted to GL`, unmapped settled types (`Fee Adjustment`) as `Pending GL Mapping (Unmapped)` with `$0.00` Dr/Cr, and all `Failed` rows as `Excluded from GL` with `$0.00` Dr/Cr.
 
 ---
 
-## Business Recommendations
-1. **Investigasi Segera 651 Kasus `Unauthorized Disbursement`:** Lakukan *cross-check* antara *core lending system* dan *payment gateway* terhadap pencairan senilai `3,685,707.13` yang tidak memiliki record `Approved`, serta terapkan validasi `application_id` wajib sebelum eksekusi pencairan.
-2. **Real-Time Alert untuk `Failed Transactions`:** Karena 100% transaksi `Failed` di dataset ini berkorelasi dengan fraud dan `f10_failed_trx_count` menyumbang 35.30% *feature importance*, terapkan aturan *velocity block* otomatis bagi nasabah dengan percobaan transaksi gagal berulang, serta audit prioritas pada **220 nasabah High Risk**.
-3. **Pembaruan Master COA untuk `EMI Payment`:** Tambahkan aturan pemetaan GL untuk transaksi `EMI Payment` (`Dr 1-1100 Kas & Bank / Cr 1-1300 Piutang Pinjaman`) guna menutup celah `Unmapped Account` senilai `24,418,610.74`.
+## Key Findings & Model Evaluation
+
+### 1. Fraud Model Comparison (5-Fold Stratified Out-of-Fold CV, `seed=42`)
+
+Both variants share an identical `Pipeline(SimpleImputer(strategy="median") + RandomForestClassifier(n_estimators=200, max_depth=8, min_samples_leaf=5, class_weight="balanced", random_state=42))` evaluated against **373 observed fraud customers (3.11%)** across **12,000 customers**:
+
+| Model Variant | Features | ROC-AUC | PR-AUC | Recall @ Top 5% | Precision @ Top 5% | Lift @ Top 5% | F1 @ 0.50 | Top-4 Share |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Pre-Decision Underwriting** | 10 | **0.6995** | 0.1026 | 23.06% | 14.33% | 4.61x | 0.1502 | 51.69% |
+| **Ongoing Account Monitoring** | 17 | **0.9069** | 0.4992 | 63.27% | 39.33% | 12.65x | 0.4035 | 68.76% |
+
+- **Top Pre-Decision Drivers:** `f8_max_ip_shared_customers` (**14.51%**), `f6_loan_to_income_ratio` (**13.18%**), `f7_max_device_shared_customers` (**12.07%**), and `f4_min_credit_score` (**11.94%**).
+- **Top Ongoing Monitoring Drivers:** `f15_failed_trx_count` (**42.25%**), `f17_intl_trx_count` (**16.79%**), `f8_max_ip_shared_customers` (**5.18%**), and `f6_loan_to_income_ratio` (**4.54%**).
+
+### 2. Application-Level Two-Way Reconciliation (`14,141` rows)
+
+| Reconciliation Status | Count | Approved (USD) | Settled Disb (USD) | Variance (USD) |
+| :--- | ---: | ---: | ---: | ---: |
+| Reconciled | 13,197 | $135,550,187.07 | $135,550,187.07 | $0.00 |
+| Reconciled (With Prior Failed Retry) | 206 | $2,147,837.05 | $2,147,837.05 | $0.00 |
+| Unrecorded / Pending Disbursement | 245 | $2,581,106.14 | $0.00 | $2,581,106.14 |
+| Under-Disbursement | 185 | $1,878,918.15 | $1,559,936.98 | $318,981.17 |
+| Disbursement Failed (Re-trigger Required) | 134 | $1,448,320.88 | $0.00 | $1,448,320.88 |
+| Over-Disbursement | 109 | $1,116,312.35 | $1,752,409.53 | -$636,097.18 |
+| Unauthorized Disbursement (No Approval) | 50 | $0.00 | $360,746.76 | -$360,746.76 |
+| Orphan Failed Disbursement (No Approval) | 15 | $0.00 | $0.00 | $0.00 |
+| **Total** | **14,141** | **$144,722,681.64** | **$141,371,117.39** | **$3,351,564.25** |
+
+### 3. Double-Entry COA & Fraud Exposure Summary (`94,814` trx, `$225,583,981.76`)
+
+| GL Posting Status | Transactions | Nominal (USD) | Total Debit (USD) | Total Credit (USD) | Flagged Fraud Trx | Fraud Exposure (USD) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Posted to GL** (`Success`, mapped) | 91,935 | $218,953,143.82 | $218,953,143.82 | $218,953,143.82 | 445 | $1,201,471.90 |
+| **Pending GL Mapping (Unmapped)** (`Fee Adjustment`) | 148 | $10,720.42 | $0.00 | $0.00 | 1 | $106.94 |
+| **Excluded from GL** (`Failed`) | 2,731 | $6,620,117.52 | $0.00 | $0.00 | 164 | $247,771.19 |
+| **Total** | **94,814** | **$225,583,981.76** | **$218,953,143.82** | **$218,953,143.82** | **610** | **$1,449,350.03** |
+
+- **Exact Tie-Outs:** `Posted to GL` balances with **$0.00** Dr–Cr difference; `Loan Disbursement (Success)` (`$141,371,117.39`) and `(Failed)` (`$4,256,351.36`) tie out to `summary_reconciliation.csv` to **$0.00**.
 
 ---
 
-## Project Structure
+## Actionable Business Recommendations
+
+1. **Enforce Mandatory Approval Foreign Keys on Payout Rails:** Immediately investigate the **50 `Unauthorized Disbursement` cases (`$360,746.76`)** and **15 orphan failed attempts (`$133,951.13`)**, then block any disbursement API call lacking a valid `Approved` `application_id` plus idempotency controls to prevent the **109 `Over-Disbursement` cases (`-$636,097.18` excess)**.
+2. **Deploy Tiered Dual-Stage Fraud Queues:** Route new applicants using the Pre-Decision model (top 5% captures **23.06%** of observed fraud at **4.61x** lift, led by shared IP/device clusters and loan-to-income spikes) for step-up KYC, and continuously monitor active accounts with the Ongoing model (top 5% captures **63.27%** at **12.65x** lift, triggered by failed-transaction velocity and international spikes).
+3. **Close GL Suspense & Payout Settlement Backlogs:** Define formal accounting rules for the **148 `Fee Adjustment` rows (`$10,720.42`)** quarantined under `Pending GL Mapping (Unmapped)`, and prioritize clearing the **245 `Unrecorded / Pending Disbursement` loans (`$2,581,106.14`)** and **134 `Disbursement Failed` loans (`$1,448,320.88`)** before period close.
+
+---
+
+## Limitations & Honest Methodological Notes
+
+- **Synthetic Data Scope:** All records are generated deterministically (`seed=42`) to validate reconciliation controls, double-entry accounting logic, and leak-free evaluation workflows. Metrics demonstrate methodology rather than live production loss rates or portfolio performance.
+- **Full-Window Network Features:** Shared device (`f7_max_device_shared_customers`) and shared IP (`f8_max_ip_shared_customers`) counts in `sql/02_fraud_features.sql` are computed across the full 12-month `loan_applications` table rather than strict point-in-time rolling windows. Production deployment should restrict graph counts strictly to prior timestamps to prevent subtle temporal leakage.
+- **Validation Strategy:** Five-fold Stratified K-Fold CV is appropriate for static benchmark testing here, whereas live underwriting systems should adopt out-of-time (chronological train/validation/test) splits to capture concept drift.
+
+---
+
+## Dashboard Screenshots
+
+| Tab 1 — Anti-Fraud Risk Scoring | Tab 2 — Two-Way Reconciliation |
+| :---: | :---: |
+| ![Anti-Fraud Risk Scoring](docs/screenshots/tab1_fraud_scoring.png) | ![Two-Way Disbursement Reconciliation](docs/screenshots/tab2_reconciliation.png) |
+
+| Tab 3 — COA Journal Mapping & Fraud Exposure | Tab 4 — Customer & Application Audit Lookup |
+| :---: | :---: |
+| ![COA Journal Mapping & Fraud Exposure](docs/screenshots/tab3_coa_exposure.png) | ![Customer & Application Audit Lookup](docs/screenshots/tab4_customer_lookup.png) |
+
+---
+
+## Repository Structure
+
 ```text
 lending-antifraud-recon/
+├── config/
+│   └── data_gen_config.yaml           # Seed, population, fraud DGP & anti-leakage guardrails
+├── data/
+│   ├── raw/                           # Generated locally (gitignored)
+│   │   ├── loan_applications.csv
+│   │   └── transactions.csv
+│   └── processed/                     # Tracked outputs consumed by app.py & pytest
+│       ├── summary_reconciliation.csv
+│       ├── summary_coa_mapping.csv
+│       ├── summary_customer_fraud_scores.csv
+│       ├── summary_feature_importance.csv
+│       └── model_metrics.json
+├── docs/
+│   ├── data_audit_profile.md          # Milestone 1 synthetic data audit report
+│   └── screenshots/                   # Dashboard captures for README
 ├── sql/
-│   ├── 01_reconciliation.sql          # Rekonsiliasi 2-arah (Approved vs Disbursement)
-│   ├── 02_fraud_features.sql          # 14 fitur FPU & FTR tingkat nasabah
-│   └── 03_coa_mapping.sql             # Pemetaan jurnal COA & filter Failed GL
-├── pipeline_colab.py                  # Pipeline ETL, SQL, Quality Audit & 5-Fold OOF Scoring
-├── app.py                             # Interactive Streamlit + Plotly Dashboard
-├── summary_reconciliation.csv         # Data mart hasil rekonsiliasi 2-arah
-├── summary_coa_mapping.csv            # Data mart pemetaan COA & eksposur fraud
-├── summary_customer_fraud_scores.csv  # Data mart skor risiko 18,314 nasabah
-├── summary_feature_importance.csv     # Bobot 14 fitur pendorong risiko fraud
-├── requirements.txt                   # Dependencies untuk Streamlit Cloud
+│   ├── 01_reconciliation.sql          # Two-way application-level reconciliation
+│   ├── 02_fraud_features.sql          # 10 Pre-Decision + 7 Ongoing features
+│   └── 03_coa_mapping.sql             # Double-entry GL mapping & exception quarantine
+├── src/
+│   ├── 01_generate_data.py            # Deterministic relational synthetic data generator
+│   └── 02_run_pipeline.py             # SQLite loader, SQL runner, 5-Fold OOF ML & exporter
+├── tests/
+│   └── test_pipeline.py               # Automated pytest data quality & accounting suite
+├── app.py                             # Streamlit + Plotly dashboard (zero hardcoded metrics)
+├── requirements.txt                   # Python dependencies
+├── LICENSE
 └── README.md
 ```
 
 ---
 
-## Cara Menjalankan Secara Lokal
-1. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. Jalankan dashboard Streamlit:
-   ```bash
-   streamlit run app.py
-   ```
-3. *(Opsional)* Untuk menjalankan ulang seluruh proses SQL & ML dari dataset mentah, sesuaikan `FOLDER_PATH` pada [pipeline_colab.py](pipeline_colab.py) lalu eksekusi script tersebut.
+## How to Reproduce Locally
+
+```bash
+# 1. Install dependencies
+pip install -r requirements.txt
+
+# 2. Generate deterministic raw dataset & data audit profile (seed=42)
+python src/01_generate_data.py
+
+# 3. Load SQLite, execute sql/*.sql, train 5-fold OOF models, export data/processed/*
+python src/02_run_pipeline.py
+
+# 4. Run automated quality, accounting tie-out, and anti-leakage tests
+python -m pytest -v
+
+# 5. Launch the interactive dashboard
+streamlit run app.py
+```
